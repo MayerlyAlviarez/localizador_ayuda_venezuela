@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ayuda Sismo Venezuela - Mapa</title>
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
+        #map { height: 100vh; width: 100%; }
+        
+        #btn-ayuda {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            background-color: #d32f2f; color: white; border: none; padding: 15px 30px;
+            font-size: 18px; font-weight: bold; border-radius: 30px; cursor: pointer; z-index: 10;
+        }
+
+        #panel-ubicacion {
+            display: none; position: absolute; top: 15px; left: 50%; transform: translateX(-50%);
+            background: white; padding: 15px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            z-index: 15; width: 90%; max-width: 350px; text-align: center;
+        }
+
+        #modal-formulario {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7); z-index: 20; justify-content: center; align-items: center;
+        }
+        .modal-contenido {
+            background: white; padding: 20px; border-radius: 10px; width: 90%; max-width: 400px;
+            max-height: 90vh; overflow-y: auto;
+        }
+        .modal-contenido h2 { margin-top: 0; color: #333; margin-bottom: 15px; text-align: center; }
+        .modal-contenido label { display: block; font-size: 14px; margin-bottom: 4px; font-weight: bold; color: #444; }
+        .modal-contenido input, .modal-contenido textarea, .modal-contenido select {
+            width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #ccc;
+            border-radius: 5px; box-sizing: border-box; font-size: 14px;
+        }
+        .btn-enviar { background: #2e7d32; color: white; border: none; padding: 12px; width: 100%; font-size: 16px; font-weight: bold; border-radius: 5px; cursor: pointer; }
+        .btn-cerrar { background: transparent; color: #555; border: none; margin-top: 10px; width: 100%; cursor: pointer; text-decoration: underline; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+    
+    <button id="btn-ayuda" onclick="iniciarSolicitud()">NECESITO AYUDA AQUI</button>
+
+    <div id="panel-ubicacion">
+        <h3 style="margin-top:0; color:#d32f2f;">Paso 1: Ubica la emergencia</h3>
+        <p style="font-size:14px; color:#333; margin-bottom:15px;">Toca cualquier calle en el mapa o arrastra el pin para ubicar exactamente donde se necesita ayuda.</p>
+        <button onclick="confirmarUbicacion()" style="background:#2e7d32; color:white; border:none; padding:12px; font-size:16px; font-weight:bold; border-radius:5px; cursor:pointer; width:100%;">Confirmar esta Ubicacion</button>
+        <button onclick="cancelarSolicitud()" style="background:transparent; color:#555; border:none; margin-top:10px; text-decoration:underline; cursor:pointer; width:100%;">Cancelar</button>
+    </div>
+
+    <div id="modal-formulario">
+        <div class="modal-contenido">
+            <h2>Paso 2: Detalles de Ayuda</h2>
+            
+            <label>Nombre o Familia (Requerido)</label>
+            <input type="text" id="nombre" placeholder="Nombre completo" required>
+            
+            <label>Punto de Referencia Exacto</label>
+            <input type="text" id="referencia" placeholder="Ej: Casa azul junto a la panaderia">
+            
+            <label>Telefono 1 - WhatsApp (Requerido)</label>
+            <input type="tel" id="whatsapp1" placeholder="Ej: +584141234567" required>
+            
+            <label>Telefono 2 (Opcional)</label>
+            <input type="tel" id="whatsapp2" placeholder="Otro numero de contacto">
+            
+            <label>Personas afectadas (Requerido)</label>
+            <input type="number" id="afectados" placeholder="Cantidad de personas" required>
+            
+            <label>Que necesitan principalmente?</label>
+            <select id="tipo-ayuda">
+                <option value="Agua y Comida">Agua y Comida</option>
+                <option value="Primeros Auxilios">Primeros Auxilios / Medicinas</option>
+                <option value="Remocion Basica">Remocion de escombros (Palas, picos)</option>
+                <option value="Remocion Pesada">Remocion de escombros (Maquinaria)</option>
+                <option value="Rescate">Rescate Especializado</option>
+                <option value="Llamada Medica">Llamada de experto / Medico</option>
+            </select>
+
+            <label>Detalles adicionales</label>
+            <textarea id="detalles" rows="2" placeholder="Describe la situacion..."></textarea>
+            
+            <label>Subir foto del lugar (Opcional)</label>
+            <input type="file" id="foto" accept="image/*">
+            
+            <button class="btn-enviar" onclick="guardarMarcador()">Guardar Ayuda en el Mapa</button>
+            <button class="btn-cerrar" onclick="volverAlMapa()">Volver al mapa</button>
+        </div>
+    </div>
+
+    <script>
+        let map;
+        let pinManual = null;
+
+        function initMap() {
+            map = new google.maps.Map(document.getElementById("map"), {
+                center: { lat: 7.5504, lng: -66.1109 },
+                zoom: 6,
+                mapTypeControl: false,
+                streetViewControl: false
+            });
+
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(function(position) {
+                    map.setCenter({ lat: position.coords.latitude, lng: position.coords.longitude });
+                    map.setZoom(14);
+                }, function() {
+                    console.log("GPS no activado.");
+                });
+            }
+
+            map.addListener('click', function(evento) {
+                if (pinManual) {
+                    pinManual.setPosition(evento.latLng);
+                }
+            });
+        }
+
+        function iniciarSolicitud() {
+            document.getElementById("btn-ayuda").style.display = "none";
+            document.getElementById("panel-ubicacion").style.display = "block";
+            
+            if (!pinManual) {
+                pinManual = new google.maps.Marker({
+                    position: map.getCenter(),
+                    map: map,
+                    draggable: true,
+                    animation: google.maps.Animation.DROP,
+                    title: "Arrastra este pin o haz clic en el mapa"
+                });
+            } else {
+                pinManual.setPosition(map.getCenter());
+                pinManual.setMap(map);
+            }
+        }
+
+        function cancelarSolicitud() {
+            document.getElementById("panel-ubicacion").style.display = "none";
+            document.getElementById("btn-ayuda").style.display = "block";
+            if (pinManual) {
+                pinManual.setMap(null);
+            }
+        }
+
+        function confirmarUbicacion() {
+            document.getElementById("panel-ubicacion").style.display = "none";
+            document.getElementById("modal-formulario").style.display = "flex";
+        }
+
+        function volverAlMapa() {
+            document.getElementById("modal-formulario").style.display = "none";
+            document.getElementById("panel-ubicacion").style.display = "block";
+        }
+
+        function guardarMarcador() {
+            const nombre = document.getElementById("nombre").value;
+            const referencia = document.getElementById("referencia").value;
+            const whatsapp1 = document.getElementById("whatsapp1").value;
+            const whatsapp2 = document.getElementById("whatsapp2").value;
+            const afectados = document.getElementById("afectados").value;
+            const tipo = document.getElementById("tipo-ayuda").value;
+            const detalles = document.getElementById("detalles").value;
+            const fotoInput = document.getElementById("foto");
+
+            if(!nombre || !whatsapp1 || !afectados) {
+                alert("Faltan datos obligatorios.");
+                return;
+            }
+
+            const ubicacionFinal = pinManual.getPosition();
+
+            function crearPinFinal(imagenHtml) {
+                let infoHTML = `
+                    <div style="font-family:sans-serif; max-width: 250px;">
+                        <h3 style="color:#d32f2f; margin-bottom:5px;">${tipo}</h3>
+                        <p style="margin:2px 0;"><strong>Contacto:</strong> ${nombre}</p>
+                        ${referencia ? `<p style="margin:2px 0;"><strong>Referencia:</strong> ${referencia}</p>` : ''}
+                        <p style="margin:2px 0;"><strong>Afectados:</strong> ${afectados}</p>
+                        <p style="margin:2px 0;"><strong>Tel 1:</strong> ${whatsapp1}</p>
+                        ${whatsapp2 ? `<p style="margin:2px 0;"><strong>Tel 2:</strong> ${whatsapp2}</p>` : ''}
+                        ${detalles ? `<p style="margin:2px 0; margin-bottom: 5px;"><strong>Detalles:</strong> ${detalles}</p>` : ''}
+                        ${imagenHtml}
+                        <a href="https://wa.me/${whatsapp1.replace(/[^0-9]/g, '')}" target="_blank" style="display:block; background:#25D366; color:white; text-align:center; padding:10px; text-decoration:none; border-radius:5px; font-weight:bold; margin-top:8px;">Contactar por WhatsApp</a>
+                    </div>
+                `;
+
+                let marker = new google.maps.Marker({
+                    position: ubicacionFinal,
+                    map: map,
+                    title: tipo
+                });
+
+                let infoWindow = new google.maps.InfoWindow({ content: infoHTML });
+                marker.addListener("click", function() { infoWindow.open(map, marker); });
+
+                pinManual.setMap(null);
+                pinManual = null;
+                document.getElementById("modal-formulario").style.display = "none";
+                document.getElementById("btn-ayuda").style.display = "block";
+                
+                alert("Ayuda guardada en el mapa con exito!");
+            }
+
+            if (fotoInput.files && fotoInput.files[0]) {
+                let reader = new FileReader();
+                reader.onload = function(e) {
+                    let imagenHtml = `<img src="${e.target.result}" style="width:100%; border-radius:5px; margin-top:5px; max-height:150px; object-fit:cover;">`;
+                    crearPinFinal(imagenHtml);
+                };
+                reader.readAsDataURL(fotoInput.files[0]);
+            } else {
+                crearPinFinal("");
+            }
+        }
+    </script>
+    <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyADvf-6_6ee9OL_em1Z0ie6_f7RiDBxA_M&callback=initMap"></script>
+</body>
+</html>
