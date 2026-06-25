@@ -3,7 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Ayuda Sismo Venezuela - Mapa</title>
+    <title>Ayuda Sismo Venezuela - Mapa de Necesidades</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+
     <style>
         body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
         #map { height: 100vh; width: 100%; }
@@ -12,6 +16,7 @@
             position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
             background-color: #d32f2f; color: white; border: none; padding: 15px 30px;
             font-size: 18px; font-weight: bold; border-radius: 30px; cursor: pointer; z-index: 10;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
         }
 
         #panel-ubicacion {
@@ -26,7 +31,7 @@
         }
         .modal-contenido {
             background: white; padding: 20px; border-radius: 10px; width: 90%; max-width: 400px;
-            max-height: 90vh; overflow-y: auto;
+            max-height: 90vh; overflow-y: auto; box-shadow: 0 5px 15px rgba(0,0,0,0.5);
         }
         .modal-contenido h2 { margin-top: 0; color: #333; margin-bottom: 15px; text-align: center; }
         .modal-contenido label { display: block; font-size: 14px; margin-bottom: 4px; font-weight: bold; color: #444; }
@@ -83,15 +88,26 @@
             <label>Detalles adicionales</label>
             <textarea id="detalles" rows="2" placeholder="Describe la situacion..."></textarea>
             
-            <label>Subir foto del lugar (Opcional)</label>
-            <input type="file" id="foto" accept="image/*">
-            
             <button class="btn-enviar" onclick="guardarMarcador()">Guardar Ayuda en el Mapa</button>
             <button class="btn-cerrar" onclick="volverAlMapa()">Volver al mapa</button>
         </div>
     </div>
 
     <script>
+        // --- 1. CONFIGURACIÓN DE TU BASE DE DATOS FIREBASE ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyDxz9Has53Gj0Oq0njcsC_hTgcig0xcyOs",
+            authDomain: "ayuda-venezuela.firebaseapp.com",
+            projectId: "ayuda-venezuela",
+            storageBucket: "ayuda-venezuela.firebasestorage.app",
+            messagingSenderId: "236529795403",
+            appId: "1:236529795403:web:669fabd8f8d6bed99828ce"
+        };
+        // Inicializar Firebase
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        // --- 2. CONFIGURACIÓN DEL MAPA ---
         let map;
         let pinManual = null;
 
@@ -117,8 +133,12 @@
                     pinManual.setPosition(evento.latLng);
                 }
             });
+
+            // Al cargar el mapa, traer todos los pines guardados en la base de datos
+            cargarPinesDeFirebase();
         }
 
+        // --- 3. LÓGICA DE INTERFAZ ---
         function iniciarSolicitud() {
             document.getElementById("btn-ayuda").style.display = "none";
             document.getElementById("panel-ubicacion").style.display = "block";
@@ -140,9 +160,7 @@
         function cancelarSolicitud() {
             document.getElementById("panel-ubicacion").style.display = "none";
             document.getElementById("btn-ayuda").style.display = "block";
-            if (pinManual) {
-                pinManual.setMap(null);
-            }
+            if (pinManual) { pinManual.setMap(null); pinManual = null; }
         }
 
         function confirmarUbicacion() {
@@ -155,6 +173,7 @@
             document.getElementById("panel-ubicacion").style.display = "block";
         }
 
+        // --- 4. LÓGICA PARA GUARDAR EN LA BASE DE DATOS ---
         function guardarMarcador() {
             const nombre = document.getElementById("nombre").value;
             const referencia = document.getElementById("referencia").value;
@@ -163,7 +182,6 @@
             const afectados = document.getElementById("afectados").value;
             const tipo = document.getElementById("tipo-ayuda").value;
             const detalles = document.getElementById("detalles").value;
-            const fotoInput = document.getElementById("foto");
 
             if(!nombre || !whatsapp1 || !afectados) {
                 alert("Faltan datos obligatorios.");
@@ -171,51 +189,76 @@
             }
 
             const ubicacionFinal = pinManual.getPosition();
+            
+            const nuevaAyuda = {
+                nombre: nombre,
+                referencia: referencia,
+                whatsapp1: whatsapp1,
+                whatsapp2: whatsapp2,
+                afectados: afectados,
+                tipo: tipo,
+                detalles: detalles,
+                lat: ubicacionFinal.lat(),
+                lng: ubicacionFinal.lng(),
+                fecha: firebase.firestore.FieldValue.serverTimestamp()
+            };
 
-            function crearPinFinal(imagenHtml) {
-                let infoHTML = `
-                    <div style="font-family:sans-serif; max-width: 250px;">
-                        <h3 style="color:#d32f2f; margin-bottom:5px;">${tipo}</h3>
-                        <p style="margin:2px 0;"><strong>Contacto:</strong> ${nombre}</p>
-                        ${referencia ? `<p style="margin:2px 0;"><strong>Referencia:</strong> ${referencia}</p>` : ''}
-                        <p style="margin:2px 0;"><strong>Afectados:</strong> ${afectados}</p>
-                        <p style="margin:2px 0;"><strong>Tel 1:</strong> ${whatsapp1}</p>
-                        ${whatsapp2 ? `<p style="margin:2px 0;"><strong>Tel 2:</strong> ${whatsapp2}</p>` : ''}
-                        ${detalles ? `<p style="margin:2px 0; margin-bottom: 5px;"><strong>Detalles:</strong> ${detalles}</p>` : ''}
-                        ${imagenHtml}
-                        <a href="https://wa.me/${whatsapp1.replace(/[^0-9]/g, '')}" target="_blank" style="display:block; background:#25D366; color:white; text-align:center; padding:10px; text-decoration:none; border-radius:5px; font-weight:bold; margin-top:8px;">Contactar por WhatsApp</a>
-                    </div>
-                `;
+            document.querySelector(".btn-enviar").innerText = "Guardando...";
 
-                let marker = new google.maps.Marker({
-                    position: ubicacionFinal,
-                    map: map,
-                    title: tipo
-                });
-
-                let infoWindow = new google.maps.InfoWindow({ content: infoHTML });
-                marker.addListener("click", function() { infoWindow.open(map, marker); });
-
+            db.collection("ayudas").add(nuevaAyuda)
+            .then(() => {
+                alert("¡Ayuda guardada en el mapa con éxito para que todos la vean!");
                 pinManual.setMap(null);
                 pinManual = null;
                 document.getElementById("modal-formulario").style.display = "none";
                 document.getElementById("btn-ayuda").style.display = "block";
+                document.querySelector(".btn-enviar").innerText = "Guardar Ayuda en el Mapa";
                 
-                alert("Ayuda guardada en el mapa con exito!");
-            }
+                // Recargar la pagina para ver el nuevo pin reflejado instantaneamente
+                location.reload();
+            })
+            .catch((error) => {
+                console.error("Error guardando:", error);
+                alert("Hubo un error al guardar. Verifica tu conexión a internet.");
+                document.querySelector(".btn-enviar").innerText = "Guardar Ayuda en el Mapa";
+            });
+        }
 
-            if (fotoInput.files && fotoInput.files[0]) {
-                let reader = new FileReader();
-                reader.onload = function(e) {
-                    let imagenHtml = `<img src="${e.target.result}" style="width:100%; border-radius:5px; margin-top:5px; max-height:150px; object-fit:cover;">`;
-                    crearPinFinal(imagenHtml);
-                };
-                reader.readAsDataURL(fotoInput.files[0]);
-            } else {
-                crearPinFinal("");
-            }
+        // --- 5. LÓGICA PARA LEER DE LA BASE DE DATOS ---
+        function cargarPinesDeFirebase() {
+            db.collection("ayudas").get().then((querySnapshot) => {
+                querySnapshot.forEach((doc) => {
+                    const datos = doc.data();
+                    crearPinVisual(datos);
+                });
+            });
+        }
+
+        function crearPinVisual(datos) {
+            let infoHTML = `
+                <div style="font-family:sans-serif; max-width: 250px;">
+                    <h3 style="color:#d32f2f; margin-bottom:5px;">${datos.tipo}</h3>
+                    <p style="margin:2px 0;"><strong>Contacto:</strong> ${datos.nombre}</p>
+                    ${datos.referencia ? `<p style="margin:2px 0;"><strong>Referencia:</strong> ${datos.referencia}</p>` : ''}
+                    <p style="margin:2px 0;"><strong>Afectados:</strong> ${datos.afectados}</p>
+                    <p style="margin:2px 0;"><strong>Tel 1:</strong> ${datos.whatsapp1}</p>
+                    ${datos.whatsapp2 ? `<p style="margin:2px 0;"><strong>Tel 2:</strong> ${datos.whatsapp2}</p>` : ''}
+                    ${datos.detalles ? `<p style="margin:2px 0; margin-bottom: 5px;"><strong>Detalles:</strong> ${datos.detalles}</p>` : ''}
+                    <a href="https://wa.me/${datos.whatsapp1.replace(/[^0-9]/g, '')}" target="_blank" style="display:block; background:#25D366; color:white; text-align:center; padding:10px; text-decoration:none; border-radius:5px; font-weight:bold; margin-top:8px;">Contactar por WhatsApp</a>
+                </div>
+            `;
+
+            let marker = new google.maps.Marker({
+                position: { lat: datos.lat, lng: datos.lng },
+                map: map,
+                title: datos.tipo
+            });
+
+            let infoWindow = new google.maps.InfoWindow({ content: infoHTML });
+            marker.addListener("click", function() { infoWindow.open(map, marker); });
         }
     </script>
+    
     <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyADvf-6_6ee9OL_em1Z0ie6_f7RiDBxA_M&callback=initMap"></script>
 </body>
 </html>
